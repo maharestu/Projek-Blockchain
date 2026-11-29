@@ -935,7 +935,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     const maxAllocationForStudent = app.recommendedAmount || prog.amountPerRecipient;
     const remainingStudentObligation = maxAllocationForStudent - alreadyDisbursedToStudent;
 
-    if (amount > remainingStudentObligation) {
+    if (amount > remainingStudentObligation + 1e-9) {
       notify({
         type: 'error',
         title: 'Melebihi Alokasi Penerima',
@@ -945,7 +945,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const remainingProgramAllocation = prog.allocatedToCampus - prog.disbursedToStudents;
-    if (amount > remainingProgramAllocation) {
+    if (amount > remainingProgramAllocation + 1e-9) {
       notify({
         type: 'error',
         title: 'Saldo Alokasi Kampus Tidak Cukup',

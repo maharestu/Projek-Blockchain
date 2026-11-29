@@ -28,7 +28,6 @@ export default function CampusDisbursementsPage() {
     app: ScholarshipApplication;
     maxRemaining: number;
   } | null>(null);
-  const [amountInput, setAmountInput] = useState(0);
   const [isSending, setIsSending] = useState(false);
 
   const approvedApps = applications.filter(
@@ -54,15 +53,14 @@ export default function CampusDisbursementsPage() {
   const totalObligation = Math.max(0, totalReceived - totalDisbursed);
 
   const handleOpenDisburse = (app: ScholarshipApplication, remaining: number) => {
-    setDisburseTarget({ app, maxRemaining: remaining });
-    setAmountInput(remaining);
+    setDisburseTarget({ app, maxRemaining: Number(remaining.toFixed(6)) });
   };
 
   const handleConfirmDisburse = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!disburseTarget) return;
     setIsSending(true);
-    const ok = await disburseFunds(disburseTarget.app.id, amountInput);
+    const ok = await disburseFunds(disburseTarget.app.id, disburseTarget.maxRemaining);
     setIsSending(false);
     if (ok) {
       setDisburseTarget(null);
@@ -206,8 +204,8 @@ export default function CampusDisbursementsPage() {
                     <WalletAddress address={st?.walletAddress || ''} />
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Maksimal Kewajiban</span>
-                    <strong className="text-blue-700">
+                    <span className="text-slate-500">Nominal Diterima Mahasiswa (Utuh)</span>
+                    <strong className="text-emerald-700 text-sm">
                       {formatRupiah(disburseTarget.maxRemaining)}
                     </strong>
                   </div>
@@ -215,20 +213,9 @@ export default function CampusDisbursementsPage() {
               );
             })()}
 
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">
-                Nominal Penyaluran (SepoliaETH)
-              </label>
-              <input
-                type="number"
-                min={0.0001}
-                step={0.001}
-                max={disburseTarget.maxRemaining}
-                value={amountInput}
-                onChange={(e) => setAmountInput(Number(e.target.value))}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-bold"
-              />
-            </div>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Dana akan langsung dikirimkan secara utuh sesuai hak penerima melalui MetaMask (biaya gas ditanggung dari cadangan gas fee alokasi).
+            </p>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
