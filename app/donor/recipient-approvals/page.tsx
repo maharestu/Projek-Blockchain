@@ -3,12 +3,13 @@
 import React, { useState } from 'react';
 import { useMockApp } from '@/context/MockAppContext';
 import { GAS_BUFFER_PER_TX } from '@/lib/sepolia';
-import { ScholarshipApplication } from '@/types';
+import { ScholarshipApplication, StudentDocument } from '@/types';
 import PageHeader from '@/components/layout/PageHeader';
 import StatusBadge from '@/components/common/StatusBadge';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import EmptyState from '@/components/common/EmptyState';
-import { CheckCircle2, XCircle, Lock, UserCheck } from 'lucide-react';
+import DocumentPreviewModal from '@/components/common/DocumentPreviewModal';
+import { CheckCircle2, XCircle, UserCheck, FileText, Eye } from 'lucide-react';
 
 export default function DonorRecipientApprovalsPage() {
   const {
@@ -21,6 +22,7 @@ export default function DonorRecipientApprovalsPage() {
     decideRecipient,
   } = useMockApp();
 
+  const [previewDoc, setPreviewDoc] = useState<StudentDocument | null>(null);
   const [decisionTarget, setDecisionTarget] = useState<{
     app: ScholarshipApplication;
     approve: boolean;
@@ -48,10 +50,10 @@ export default function DonorRecipientApprovalsPage() {
         description="Seleksi joint: tinjau calon penerima yang sudah diverifikasi dan direkomendasikan kampus, lalu berikan persetujuan akhir."
       />
 
-      <div className="p-4 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-700 flex items-start gap-2.5">
-        <Lock className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
+      <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex items-start gap-2.5">
+        <FileText className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
         <span>
-          <strong>Pembatasan Privasi & Wewenang:</strong> Donatur hanya menyetujui atau menolak calon yang direkomendasikan kampus dan tidak dapat mengubah hasil verifikasi akademik kampus maupun mengakses dokumen sensitif pribadi mahasiswa.
+          <strong>Tinjauan Kelayakan:</strong> Donatur dapat meninjau esai dan berkas kandidat yang telah divalidasi dan direkomendasikan kampus sebelum memberikan persetujuan akhir.
         </span>
       </div>
 
@@ -126,6 +128,40 @@ export default function DonorRecipientApprovalsPage() {
                   </div>
                 </div>
 
+                {/* Berkas Lampiran Mahasiswa */}
+                <div className="space-y-2">
+                  <strong className="text-slate-800 text-xs block">
+                    Berkas Lampiran Mahasiswa ({app.documents.length}):
+                  </strong>
+                  {app.documents.length === 0 ? (
+                    <p className="text-xs text-slate-400">Tidak ada berkas terlampir.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {app.documents.map((doc) => (
+                        <div
+                          key={doc.id}
+                          className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-800 truncate">{doc.name}</p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {doc.fileName}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc(doc)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold border border-blue-200 cursor-pointer shrink-0"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Lihat Berkas</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
                 {app.donorNote && (
                   <p className="text-xs text-slate-600 bg-slate-100 rounded-xl p-3">
                     <strong>Catatan Keputusan Donatur:</strong> {app.donorNote}
@@ -178,6 +214,11 @@ export default function DonorRecipientApprovalsPage() {
           setDecisionTarget(null);
         }}
         onCancel={() => setDecisionTarget(null)}
+      />
+
+      <DocumentPreviewModal
+        document={previewDoc}
+        onClose={() => setPreviewDoc(null)}
       />
     </div>
   );

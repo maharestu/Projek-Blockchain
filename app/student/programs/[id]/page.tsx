@@ -37,7 +37,30 @@ export default function StudentProgramDetailPage() {
 
   const [showApplyForm, setShowApplyForm] = useState(false);
   const [essay, setEssay] = useState('');
-  const [docFiles, setDocFiles] = useState<Record<string, string>>({});
+  const [docFiles, setDocFiles] = useState<
+    Record<string, { fileName: string; dataUrl: string; mimeType: string; fileSize: number }>
+  >({});
+
+  const handleFileSelect = (docName: string, file?: File) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      alert('Ukuran file maksimal 2 MB agar dapat disimpan dan dipratinjau.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setDocFiles((prev) => ({
+        ...prev,
+        [docName]: {
+          fileName: file.name,
+          dataUrl: typeof reader.result === 'string' ? reader.result : '',
+          mimeType: file.type,
+          fileSize: file.size,
+        },
+      }));
+    };
+    reader.readAsDataURL(file);
+  };
 
   if (!program) {
     return (
@@ -69,11 +92,19 @@ export default function StudentProgramDetailPage() {
 
   const handleApplySubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const docs = program.requiredDocuments.map((docName) => ({
-      name: docName,
-      type: 'Dokumen Wajib',
-      fileName: docFiles[docName] || `${docName.toLowerCase().replace(/\s+/g, '_')}_simulasi.pdf`,
-    }));
+    const docs = program.requiredDocuments.map((docName) => {
+      const uploaded = docFiles[docName];
+      return {
+        name: docName,
+        type: 'Dokumen Wajib',
+        fileName:
+          uploaded?.fileName ||
+          `${docName.toLowerCase().replace(/\s+/g, '_')}.pdf`,
+        dataUrl: uploaded?.dataUrl,
+        mimeType: uploaded?.mimeType,
+        fileSize: uploaded?.fileSize,
+      };
+    });
 
     const ok = submitApplication(program.id, essay, docs);
     if (ok) {
@@ -219,7 +250,7 @@ export default function StudentProgramDetailPage() {
 
           <div className="space-y-3">
             <label className="font-semibold text-slate-700 block">
-              Unggah Dokumen Wajib (Simulasi Upload Berkas)
+              Unggah Dokumen Wajib (PDF/JPG/PNG, maks 2 MB)
             </label>
             {program.requiredDocuments.map((docName) => (
               <div
@@ -229,15 +260,12 @@ export default function StudentProgramDetailPage() {
                 <span className="font-semibold text-slate-800">{docName}</span>
                 <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 cursor-pointer">
                   <Upload className="w-3.5 h-3.5 text-blue-600" />
-                  <span>{docFiles[docName] || 'Pilih File PDF (Simulasi)'}</span>
+                  <span>{docFiles[docName]?.fileName || 'Pilih File PDF/Gambar'}</span>
                   <input
                     type="file"
-                    accept=".pdf,.jpg,.png"
+                    accept=".pdf,.jpg,.jpeg,.png"
                     className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) setDocFiles({ ...docFiles, [docName]: f.name });
-                    }}
+                    onChange={(e) => handleFileSelect(docName, e.target.files?.[0])}
                   />
                 </label>
               </div>

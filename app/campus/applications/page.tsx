@@ -2,17 +2,19 @@
 
 import React, { useState } from 'react';
 import { useMockApp } from '@/context/MockAppContext';
-import { ScholarshipApplication } from '@/types';
+import { ScholarshipApplication, StudentDocument } from '@/types';
 import PageHeader from '@/components/layout/PageHeader';
 import StatusBadge from '@/components/common/StatusBadge';
 import Timeline from '@/components/common/Timeline';
 import EmptyState from '@/components/common/EmptyState';
-import { FileCheck2, CheckCircle2, XCircle, AlertTriangle, X, FileText } from 'lucide-react';
+import DocumentPreviewModal from '@/components/common/DocumentPreviewModal';
+import { FileCheck2, CheckCircle2, XCircle, AlertTriangle, X, FileText, Eye } from 'lucide-react';
 
 export default function CampusApplicationsPage() {
   const { applications, students, programs, activeCampusId, verifyApplication } = useMockApp();
 
   const [selectedApp, setSelectedApp] = useState<ScholarshipApplication | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<StudentDocument | null>(null);
   const [checklist, setChecklist] = useState({
     activeStatus: true,
     gpaVerified: true,
@@ -140,9 +142,14 @@ export default function CampusApplicationsPage() {
                         </p>
                       </div>
                     </div>
-                    <span className="text-[11px] font-semibold text-blue-700">
-                      Pratinjau (Simulasi)
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDoc(doc)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold border border-blue-200 cursor-pointer shrink-0"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Lihat Berkas</span>
+                    </button>
                   </div>
                 ))}
               </div>
@@ -230,6 +237,11 @@ export default function CampusApplicationsPage() {
           </div>
         </div>
       )}
+
+      <DocumentPreviewModal
+        document={previewDoc}
+        onClose={() => setPreviewDoc(null)}
+      />
     </div>
   );
 }

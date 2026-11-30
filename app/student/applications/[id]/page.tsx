@@ -18,7 +18,30 @@ export default function StudentApplicationDetailPage() {
   const app = applications.find((a) => a.id === id && a.studentId === activeStudentId);
 
   const [essay, setEssay] = useState(app?.motivationEssay || '');
-  const [revisedFiles, setRevisedFiles] = useState<Record<string, string>>({});
+  const [revisedFiles, setRevisedFiles] = useState<
+    Record<string, { fileName: string; dataUrl: string; mimeType: string; fileSize: number }>
+  >({});
+
+  const handleRevisedFileSelect = (docName: string, file?: File) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      alert('Ukuran file maksimal 2 MB agar dapat disimpan dan dipratinjau.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setRevisedFiles((prev) => ({
+        ...prev,
+        [docName]: {
+          fileName: file.name,
+          dataUrl: typeof reader.result === 'string' ? reader.result : '',
+          mimeType: file.type,
+          fileSize: file.size,
+        },
+      }));
+    };
+    reader.readAsDataURL(file);
+  };
 
   if (!app) {
     return (
@@ -34,13 +57,19 @@ export default function StudentApplicationDetailPage() {
 
   const handleReviseSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const docs = (prog?.requiredDocuments || ['Dokumen Pendukung']).map((docName) => ({
-      name: docName,
-      type: 'Dokumen Perbaikan',
-      fileName:
-        revisedFiles[docName] ||
-        `${docName.toLowerCase().replace(/\s+/g, '_')}_revisi.pdf`,
-    }));
+    const docs = (prog?.requiredDocuments || ['Dokumen Pendukung']).map((docName) => {
+      const uploaded = revisedFiles[docName];
+      return {
+        name: docName,
+        type: 'Dokumen Perbaikan',
+        fileName:
+          uploaded?.fileName ||
+          `${docName.toLowerCase().replace(/\s+/g, '_')}_revisi.pdf`,
+        dataUrl: uploaded?.dataUrl,
+        mimeType: uploaded?.mimeType,
+        fileSize: uploaded?.fileSize,
+      };
+    });
 
     reviseApplication(app.id, essay || app.motivationEssay, docs);
   };
@@ -141,14 +170,12 @@ export default function StudentApplicationDetailPage() {
                 </span>
                 <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 cursor-pointer">
                   <Upload className="w-3.5 h-3.5 text-blue-600" />
-                  <span>{revisedFiles[docName] || 'Pilih File Baru (Simulasi)'}</span>
+                  <span>{revisedFiles[docName]?.fileName || 'Pilih File Baru (PDF/Gambar)'}</span>
                   <input
                     type="file"
+                    accept=".pdf,.jpg,.jpeg,.png"
                     className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) setRevisedFiles({ ...revisedFiles, [docName]: f.name });
-                    }}
+                    onChange={(e) => handleRevisedFileSelect(docName, e.target.files?.[0])}
                   />
                 </label>
               </div>

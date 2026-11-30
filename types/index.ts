@@ -100,6 +100,9 @@ export interface StudentDocument {
   fileName: string;
   uploadedAt: string;
   verified: boolean;
+  dataUrl?: string;
+  mimeType?: string;
+  fileSize?: number;
 }
 
 export interface ApplicationTimelineItem {
