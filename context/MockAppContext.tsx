@@ -6,6 +6,8 @@ import {
   formatSepoliaEth,
   GAS_BUFFER_PER_TX,
   getConfiguredContractAddress,
+  getScholarshipContractReadOnly,
+  getScholarshipContractWithSigner,
   getSepoliaSigner,
   SCHOLARSHIP_CONTRACT_ABI,
 } from '@/lib/sepolia';
@@ -66,17 +68,17 @@ interface MockAppContextType {
   dismissToast: (id: string) => void;
 
   // Auth
-  loginByWallet: (wallet: string) => {
+  loginByWallet: (wallet: string) => Promise<{
     success: boolean;
     role?: UserRole;
     reason?: 'unregistered' | 'inactive';
-  };
+  }>;
   logout: () => void;
 
   // Admin Actions
-  addCampus: (campus: Omit<Campus, 'id' | 'registeredAt' | 'status'>) => void;
+  addCampus: (campus: Omit<Campus, 'id' | 'registeredAt' | 'status'>) => Promise<boolean>;
   toggleCampusStatus: (campusId: string, reason: string) => void;
-  addDonor: (donor: Omit<Donor, 'id' | 'registeredAt' | 'status'>) => void;
+  addDonor: (donor: Omit<Donor, 'id' | 'registeredAt' | 'status'>) => Promise<boolean>;
   toggleDonorStatus: (donorId: string, reason: string) => void;
   verifyProgram: (programId: string, approved: boolean, reason?: string) => void;
   decideCancellation: (requestId: string, approved: boolean, reason: string) => void;
@@ -95,7 +97,7 @@ interface MockAppContextType {
   settleRemainingFunds: (programId: string, action: 'refund' | 'transfer', note: string) => void;
 
   // Campus Actions
-  addStudent: (student: Omit<Student, 'id' | 'registeredAt' | 'status'>) => void;
+  addStudent: (student: Omit<Student, 'id' | 'registeredAt' | 'status'>) => Promise<boolean>;
   toggleStudentStatus: (studentId: string, reason: string) => void;
   verifyApplication: (
     applicationId: string,
@@ -254,9 +256,10 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     Array.from({ length: 34 }, () => Math.floor(Math.random() * 16).toString(16)).join('') +
     'sim';
 
-  // Auth lookup by wallet
-  const loginByWallet = (wallet: string) => {
-    const normalized = wallet.trim().toLowerCase();
+  // Auth lookup by wallet (lokal + on-chain Sepolia untuk multi-device)
+  const loginByWallet = async (wallet: string) => {
+    const trimmed = wallet.trim();
+    const normalized = trimmed.toLowerCase();
 
     if (normalized === ADMIN_WALLET.toLowerCase()) {
       setCurrentRole('admin');
@@ -303,6 +306,152 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       return { success: true, role: 'student' as UserRole };
     }
 
+    // Fallback: cek langsung di Smart Contract Sepolia agar login lintas-device berfungsi
+    try {
+      const contract = await getScholarshipContractReadOnly();
+      if (contract) {
+        const userInfo = await contract.getUser(trimmed);
+        const registered = Boolean(userInfo?.registered ?? userInfo?.[3]);
+        const active = Boolean(userInfo?.active ?? userInfo?.[2]);
+        const roleHash = String(userInfo?.role ?? userInfo?.[1] ?? '');
+
+        if (registered) {
+          if (!active) {
+            return { success: false, reason: 'inactive' as const };
+          }
+
+          const ADMIN_ROLE_HASH = ethers.id('ADMIN_ROLE');
+          const DONOR_ROLE_HASH = ethers.id('DONOR_ROLE');
+          const CAMPUS_ROLE_HASH = ethers.id('CAMPUS_ROLE');
+          const STUDENT_ROLE_HASH = ethers.id('STUDENT_ROLE');
+
+          if (roleHash === ADMIN_ROLE_HASH) {
+            setCurrentRole('admin');
+            setActiveWallet(trimmed);
+            return { success: true, role: 'admin' as UserRole };
+          }
+
+          if (roleHash === CAMPUS_ROLE_HASH) {
+            const newId = `campus-${trimmed.slice(2, 8).toLowerCase()}`;
+            setCampuses((prev) =>
+              prev.some((c) => c.walletAddress.toLowerCase() === normalized)
+                ? prev
+                : [
+                    {
+                      id: newId,
+                      name: `Kampus (${trimmed.slice(0, 6)}...${trimmed.slice(-4)})`,
+                      code: 'ON-CHAIN',
+                      walletAddress: trimmed,
+                      email: '-',
+                      phone: '-',
+                      city: 'Sepolia Terverifikasi',
+                      status: 'Aktif',
+                      registeredAt: new Date().toISOString().slice(0, 10),
+                    },
+                    ...prev,
+                  ]
+            );
+            setCurrentRole('campus');
+            setActiveWallet(trimmed);
+            setActiveCampusId(newId);
+            return { success: true, role: 'campus' as UserRole };
+          }
+
+          if (roleHash === DONOR_ROLE_HASH) {
+            const newId = `donor-${trimmed.slice(2, 8).toLowerCase()}`;
+            setDonors((prev) =>
+              prev.some((d) => d.walletAddress.toLowerCase() === normalized)
+                ? prev
+                : [
+                    {
+                      id: newId,
+                      name: `Donatur (${trimmed.slice(0, 6)}...${trimmed.slice(-4)})`,
+                      organizationType: 'Yayasan',
+                      walletAddress: trimmed,
+                      email: '-',
+                      phone: '-',
+                      status: 'Aktif',
+                      registeredAt: new Date().toISOString().slice(0, 10),
+                    },
+                    ...prev,
+                  ]
+            );
+            setCurrentRole('donor');
+            setActiveWallet(trimmed);
+            setActiveDonorId(newId);
+            return { success: true, role: 'donor' as UserRole };
+          }
+
+          if (roleHash === STUDENT_ROLE_HASH) {
+            let campusWallet = '';
+            try {
+              campusWallet = String(await contract.studentCampus(trimmed));
+            } catch {
+              // ignore
+            }
+            const matchedCampus = campuses.find(
+              (c) => c.walletAddress.toLowerCase() === campusWallet.toLowerCase()
+            );
+            const campusId =
+              matchedCampus?.id ||
+              (campusWallet && campusWallet !== ethers.ZeroAddress
+                ? `campus-${campusWallet.slice(2, 8).toLowerCase()}`
+                : 'campus-onchain');
+
+            if (
+              !matchedCampus &&
+              campusWallet &&
+              campusWallet !== ethers.ZeroAddress
+            ) {
+              setCampuses((prev) => [
+                {
+                  id: campusId,
+                  name: `Kampus (${campusWallet.slice(0, 6)}...${campusWallet.slice(-4)})`,
+                  code: 'ON-CHAIN',
+                  walletAddress: campusWallet,
+                  email: '-',
+                  phone: '-',
+                  city: 'Sepolia Terverifikasi',
+                  status: 'Aktif',
+                  registeredAt: new Date().toISOString().slice(0, 10),
+                },
+                ...prev,
+              ]);
+            }
+
+            const newId = `student-${trimmed.slice(2, 8).toLowerCase()}`;
+            setStudents((prev) =>
+              prev.some((s) => s.walletAddress.toLowerCase() === normalized)
+                ? prev
+                : [
+                    {
+                      id: newId,
+                      name: `Mahasiswa (${trimmed.slice(0, 6)}...${trimmed.slice(-4)})`,
+                      nim: '-',
+                      campusId,
+                      major: '-',
+                      degree: 'S1',
+                      semester: 1,
+                      gpa: 0,
+                      email: '-',
+                      walletAddress: trimmed,
+                      status: 'Aktif',
+                      registeredAt: new Date().toISOString().slice(0, 10),
+                    },
+                    ...prev,
+                  ]
+            );
+            setCurrentRole('student');
+            setActiveWallet(trimmed);
+            setActiveStudentId(newId);
+            return { success: true, role: 'student' as UserRole };
+          }
+        }
+      }
+    } catch {
+      // Abaikan jika contract belum dikonfigurasi atau RPC gagal
+    }
+
     return { success: false, reason: 'unregistered' as const };
   };
 
@@ -312,10 +461,39 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // ==================== ADMIN ACTIONS ====================
-  const addCampus = (campus: Omit<Campus, 'id' | 'registeredAt' | 'status'>) => {
+  const addCampus = async (campus: Omit<Campus, 'id' | 'registeredAt' | 'status'>): Promise<boolean> => {
+    const trimmedWallet = campus.walletAddress.trim();
+    if (getConfiguredContractAddress()) {
+      try {
+        const contract = await getScholarshipContractWithSigner();
+        const existing = await contract.getUser(trimmedWallet);
+        const alreadyReg = Boolean(existing?.registered ?? existing?.[3]);
+        if (!alreadyReg) {
+          const tx = await contract.addCampus(trimmedWallet);
+          notify({
+            type: 'info',
+            title: 'Mendaftarkan Kampus di Sepolia',
+            description: 'Menunggu konfirmasi transaksi MetaMask...',
+          });
+          await tx.wait();
+        }
+      } catch (err: unknown) {
+        const e = err as { code?: string | number; shortMessage?: string; message?: string };
+        notify({
+          type: 'error',
+          title: 'Registrasi On-Chain Gagal',
+          description:
+            e?.code === 'ACTION_REJECTED' || e?.code === 4001
+              ? 'Transaksi MetaMask dibatalkan.'
+              : e?.shortMessage || e?.message || 'Gagal mendaftarkan kampus di Sepolia.',
+        });
+        return false;
+      }
+    }
+
     const newCampus: Campus = {
       ...campus,
-      walletAddress: campus.walletAddress.trim(),
+      walletAddress: trimmedWallet,
       id: `campus-${Date.now()}`,
       status: 'Aktif',
       registeredAt: new Date().toISOString().slice(0, 10),
@@ -325,8 +503,9 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     notify({
       type: 'success',
       title: 'Kampus Berhasil Ditambahkan',
-      description: `${campus.name} kini terdaftar dan aktif sebagai validator.`,
+      description: `${campus.name} kini terdaftar di Sepolia dan dapat login dari device mana pun.`,
     });
+    return true;
   };
 
   const toggleCampusStatus = (campusId: string, reason: string) => {
@@ -351,10 +530,39 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const addDonor = (donor: Omit<Donor, 'id' | 'registeredAt' | 'status'>) => {
+  const addDonor = async (donor: Omit<Donor, 'id' | 'registeredAt' | 'status'>): Promise<boolean> => {
+    const trimmedWallet = donor.walletAddress.trim();
+    if (getConfiguredContractAddress()) {
+      try {
+        const contract = await getScholarshipContractWithSigner();
+        const existing = await contract.getUser(trimmedWallet);
+        const alreadyReg = Boolean(existing?.registered ?? existing?.[3]);
+        if (!alreadyReg) {
+          const tx = await contract.addDonor(trimmedWallet);
+          notify({
+            type: 'info',
+            title: 'Mendaftarkan Donatur di Sepolia',
+            description: 'Menunggu konfirmasi transaksi MetaMask...',
+          });
+          await tx.wait();
+        }
+      } catch (err: unknown) {
+        const e = err as { code?: string | number; shortMessage?: string; message?: string };
+        notify({
+          type: 'error',
+          title: 'Registrasi On-Chain Gagal',
+          description:
+            e?.code === 'ACTION_REJECTED' || e?.code === 4001
+              ? 'Transaksi MetaMask dibatalkan.'
+              : e?.shortMessage || e?.message || 'Gagal mendaftarkan donatur di Sepolia.',
+        });
+        return false;
+      }
+    }
+
     const newDonor: Donor = {
       ...donor,
-      walletAddress: donor.walletAddress.trim(),
+      walletAddress: trimmedWallet,
       id: `donor-${Date.now()}`,
       status: 'Aktif',
       registeredAt: new Date().toISOString().slice(0, 10),
@@ -364,8 +572,9 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     notify({
       type: 'success',
       title: 'Donatur Berhasil Ditambahkan',
-      description: `${donor.name} kini dapat membuat dan mendanai program beasiswa.`,
+      description: `${donor.name} kini terdaftar di Sepolia dan dapat login dari device mana pun.`,
     });
+    return true;
   };
 
   const toggleDonorStatus = (donorId: string, reason: string) => {
@@ -772,11 +981,40 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // ==================== CAMPUS ACTIONS ====================
-  const addStudent = (student: Omit<Student, 'id' | 'registeredAt' | 'status'>) => {
+  const addStudent = async (student: Omit<Student, 'id' | 'registeredAt' | 'status'>): Promise<boolean> => {
+    const trimmedWallet = student.walletAddress.trim();
+    if (getConfiguredContractAddress()) {
+      try {
+        const contract = await getScholarshipContractWithSigner();
+        const existing = await contract.getUser(trimmedWallet);
+        const alreadyReg = Boolean(existing?.registered ?? existing?.[3]);
+        if (!alreadyReg) {
+          const tx = await contract.addStudent(trimmedWallet);
+          notify({
+            type: 'info',
+            title: 'Mendaftarkan Mahasiswa di Sepolia',
+            description: 'Menunggu konfirmasi transaksi MetaMask...',
+          });
+          await tx.wait();
+        }
+      } catch (err: unknown) {
+        const e = err as { code?: string | number; shortMessage?: string; message?: string };
+        notify({
+          type: 'error',
+          title: 'Registrasi On-Chain Gagal',
+          description:
+            e?.code === 'ACTION_REJECTED' || e?.code === 4001
+              ? 'Transaksi MetaMask dibatalkan.'
+              : e?.shortMessage || e?.message || 'Gagal mendaftarkan mahasiswa di Sepolia.',
+        });
+        return false;
+      }
+    }
+
     const campus = campuses.find((c) => c.id === student.campusId);
     const newStudent: Student = {
       ...student,
-      walletAddress: student.walletAddress.trim(),
+      walletAddress: trimmedWallet,
       id: `student-${Date.now()}`,
       status: 'Aktif',
       registeredAt: new Date().toISOString().slice(0, 10),
@@ -786,8 +1024,9 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     notify({
       type: 'success',
       title: 'Mahasiswa Berhasil Didaftarkan',
-      description: `${student.name} (${student.nim}) kini dapat masuk dengan MetaMask.`,
+      description: `${student.name} (${student.nim}) kini terdaftar di Sepolia dan dapat login dari device mana pun.`,
     });
+    return true;
   };
 
   const toggleStudentStatus = (studentId: string, reason: string) => {

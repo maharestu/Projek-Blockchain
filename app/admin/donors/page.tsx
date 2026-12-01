@@ -13,6 +13,7 @@ export default function AdminDonorsPage() {
   const { donors, programs, formatRupiah, addDonor, toggleDonorStatus } = useMockApp();
 
   const [showAddModal, setShowAddModal] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [detailDonor, setDetailDonor] = useState<Donor | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<Donor | null>(null);
 
@@ -25,10 +26,13 @@ export default function AdminDonorsPage() {
     supportingInfo: '',
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name || !form.walletAddress || !form.email) return;
-    addDonor(form);
+    setIsSubmitting(true);
+    const ok = await addDonor(form);
+    setIsSubmitting(false);
+    if (!ok) return;
     setForm({
       name: '',
       organizationType: 'Yayasan',
@@ -219,9 +223,10 @@ export default function AdminDonorsPage() {
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-blue-600 text-white font-semibold cursor-pointer"
+                disabled={isSubmitting}
+                className="px-4 py-2 rounded-xl bg-blue-600 text-white font-semibold cursor-pointer disabled:opacity-50"
               >
-                Simpan Donatur
+                {isSubmitting ? 'Menyimpan ke Sepolia...' : 'Simpan Donatur'}
               </button>
             </div>
           </form>

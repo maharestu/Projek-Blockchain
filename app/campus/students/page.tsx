@@ -13,6 +13,7 @@ export default function CampusStudentsPage() {
   const { students, activeCampusId, addStudent, toggleStudentStatus } = useMockApp();
 
   const [showAdd, setShowAdd] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [detailTarget, setDetailTarget] = useState<Student | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<Student | null>(null);
 
@@ -29,13 +30,16 @@ export default function CampusStudentsPage() {
 
   const myStudents = students.filter((s) => s.campusId === activeCampusId);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name || !form.nim || !form.walletAddress) return;
-    addStudent({
+    setIsSubmitting(true);
+    const ok = await addStudent({
       ...form,
       campusId: activeCampusId,
     });
+    setIsSubmitting(false);
+    if (!ok) return;
     setForm({
       name: '',
       nim: '',
@@ -234,9 +238,10 @@ export default function CampusStudentsPage() {
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-blue-600 text-white font-semibold cursor-pointer"
+                disabled={isSubmitting}
+                className="px-4 py-2 rounded-xl bg-blue-600 text-white font-semibold cursor-pointer disabled:opacity-50"
               >
-                Daftarkan Mahasiswa
+                {isSubmitting ? 'Menyimpan ke Sepolia...' : 'Daftarkan Mahasiswa'}
               </button>
             </div>
           </form>

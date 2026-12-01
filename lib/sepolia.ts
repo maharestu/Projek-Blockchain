@@ -27,6 +27,8 @@ export const SCHOLARSHIP_CONTRACT_ABI = [
   'function setStudentActive(address student, bool active) external',
   'function hasRole(bytes32 role, address account) external view returns (bool)',
   'function isUserActive(address user) external view returns (bool)',
+  'function getUser(address user) external view returns (tuple(address wallet, bytes32 role, bool active, bool registered))',
+  'function studentCampus(address student) external view returns (address)',
 
   // Scholarship Management
   'function createScholarship(string metadataURI, uint256 targetAmount, uint64 startTime, uint64 endTime, uint256 maxRecipients, bool allCampusesAllowed, address[] allowedCampuses) external returns (uint256)',
@@ -144,4 +146,18 @@ export async function getScholarshipContractWithSigner() {
   }
   const signer = await getSepoliaSigner();
   return new ethers.Contract(contractAddr, SCHOLARSHIP_CONTRACT_ABI, signer);
+}
+
+export async function getScholarshipContractReadOnly() {
+  const contractAddr = getConfiguredContractAddress();
+  if (!contractAddr) return null;
+
+  if (typeof window !== 'undefined' && window.ethereum) {
+    await ensureSepoliaNetwork();
+    const provider = new ethers.BrowserProvider(
+      window.ethereum as ethers.Eip1193Provider
+    );
+    return new ethers.Contract(contractAddr, SCHOLARSHIP_CONTRACT_ABI, provider);
+  }
+  return null;
 }

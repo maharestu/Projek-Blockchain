@@ -14,6 +14,7 @@ export default function AdminCampusesPage() {
   const { campuses, students, programs, addCampus, toggleCampusStatus } = useMockApp();
 
   const [showAddModal, setShowAddModal] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [detailCampus, setDetailCampus] = useState<Campus | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<Campus | null>(null);
 
@@ -27,10 +28,13 @@ export default function AdminCampusesPage() {
     supportingInfo: '',
   });
 
-  const handleAddSubmit = (e: React.FormEvent) => {
+  const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name || !form.code || !form.walletAddress || !form.email) return;
-    addCampus(form);
+    setIsSubmitting(true);
+    const ok = await addCampus(form);
+    setIsSubmitting(false);
+    if (!ok) return;
     setForm({
       name: '',
       code: '',
@@ -236,9 +240,10 @@ export default function AdminCampusesPage() {
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold cursor-pointer"
+                disabled={isSubmitting}
+                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                Simpan & Aktifkan Kampus
+                {isSubmitting ? 'Menyimpan ke Sepolia...' : 'Simpan & Aktifkan Kampus'}
               </button>
             </div>
           </form>

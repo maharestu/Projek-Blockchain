@@ -49,9 +49,9 @@ export default function WalletLoginCard() {
   const [isGuideOpen, setIsGuideOpen] = useState(false);
 
   const processConnectedAccount = useCallback(
-    (selectedAddress: string) => {
+    async (selectedAddress: string) => {
       setAccount(selectedAddress);
-      const res = loginByWallet(selectedAddress);
+      const res = await loginByWallet(selectedAddress);
       setAuthResult(res);
       setCurrentStep('result');
 
@@ -131,7 +131,7 @@ export default function WalletLoginCard() {
       })) as string[];
 
       if (accounts && accounts.length > 0) {
-        processConnectedAccount(accounts[0]);
+        await processConnectedAccount(accounts[0]);
       } else {
         setErrorMessage('Tidak ada akun MetaMask yang dipilih.');
       }
