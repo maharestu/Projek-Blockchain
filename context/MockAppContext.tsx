@@ -12,6 +12,11 @@ import {
   SCHOLARSHIP_CONTRACT_ABI,
 } from '@/lib/sepolia';
 import {
+  fetchAllSupabaseCollections,
+  isSupabaseConfigured,
+  upsertSupabaseRecord,
+} from '@/lib/supabase';
+import {
   UserRole,
   Campus,
   Donor,
@@ -232,9 +237,28 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const syncOnChainPrograms = async () => {
-    if (!getConfiguredContractAddress()) return;
     setIsSyncingPrograms(true);
     try {
+      // 1. Sinkronkan data bersama dari Supabase (jika dikonfigurasi)
+      if (isSupabaseConfigured()) {
+        const remote = await fetchAllSupabaseCollections();
+        if (remote) {
+          if (remote.campuses.length > 0) setCampuses(remote.campuses as Campus[]);
+          if (remote.donors.length > 0) setDonors(remote.donors as Donor[]);
+          if (remote.students.length > 0) setStudents(remote.students as Student[]);
+          if (remote.programs.length > 0) setPrograms(remote.programs as ScholarshipProgram[]);
+          if (remote.applications.length > 0)
+            setApplications(remote.applications as ScholarshipApplication[]);
+          if (remote.transactions.length > 0)
+            setTransactions(remote.transactions as MockTransaction[]);
+          if (remote.cancellations.length > 0)
+            setCancellationRequests(remote.cancellations as CancellationRequest[]);
+          if (remote.activities.length > 0)
+            setActivities(remote.activities as ActivityLog[]);
+        }
+      }
+
+      if (!getConfiguredContractAddress()) return;
       const contract = await getScholarshipContractReadOnly();
       if (!contract) return;
 
@@ -403,18 +427,17 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
   ) => {
     const now = new Date();
     const timestamp = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
-    setActivities((prev) => [
-      {
-        id: `act-${Date.now()}`,
-        timestamp,
-        actorRole,
-        actorName,
-        action,
-        target,
-        category,
-      },
-      ...prev,
-    ]);
+    const newAct: ActivityLog = {
+      id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      timestamp,
+      actorRole,
+      actorName,
+      action,
+      target,
+      category,
+    };
+    setActivities((prev) => [newAct, ...prev]);
+    void upsertSupabaseRecord('activities', newAct);
   };
 
   const genSimHash = () =>
@@ -422,7 +445,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     Array.from({ length: 34 }, () => Math.floor(Math.random() * 16).toString(16)).join('') +
     'sim';
 
-  // Auth lookup by wallet (lokal + on-chain Sepolia untuk multi-device)
+  // Auth lookup by wallet (Supabase + lokal + on-chain Sepolia untuk multi-device)
   const loginByWallet = async (wallet: string) => {
     const trimmed = wallet.trim();
     const normalized = trimmed.toLowerCase();
@@ -433,7 +456,33 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       return { success: true, role: 'admin' as UserRole };
     }
 
-    const foundCampus = campuses.find(
+    let lookupCampuses = campuses;
+    let lookupDonors = donors;
+    let lookupStudents = students;
+
+    if (isSupabaseConfigured()) {
+      try {
+        const remote = await fetchAllSupabaseCollections();
+        if (remote) {
+          if (remote.campuses.length > 0) {
+            lookupCampuses = remote.campuses as Campus[];
+            setCampuses(lookupCampuses);
+          }
+          if (remote.donors.length > 0) {
+            lookupDonors = remote.donors as Donor[];
+            setDonors(lookupDonors);
+          }
+          if (remote.students.length > 0) {
+            lookupStudents = remote.students as Student[];
+            setStudents(lookupStudents);
+          }
+        }
+      } catch {
+        // fallback ke state lokal
+      }
+    }
+
+    const foundCampus = lookupCampuses.find(
       (c) => c.walletAddress.trim().toLowerCase() === normalized
     );
     if (foundCampus) {
@@ -446,7 +495,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       return { success: true, role: 'campus' as UserRole };
     }
 
-    const foundDonor = donors.find(
+    const foundDonor = lookupDonors.find(
       (d) => d.walletAddress.trim().toLowerCase() === normalized
     );
     if (foundDonor) {
@@ -459,7 +508,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       return { success: true, role: 'donor' as UserRole };
     }
 
-    const foundStudent = students.find(
+    const foundStudent = lookupStudents.find(
       (s) => s.walletAddress.trim().toLowerCase() === normalized
     );
     if (foundStudent) {
@@ -665,6 +714,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       registeredAt: new Date().toISOString().slice(0, 10),
     };
     setCampuses((prev) => [newCampus, ...prev]);
+    void upsertSupabaseRecord('campuses', newCampus);
     addActivity('admin', 'Kementerian / Admin', 'Mendaftarkan akun kampus baru', campus.name, 'Akun');
     notify({
       type: 'success',
@@ -691,7 +741,9 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
           title: `Status Kampus Diperbarui: ${nextStatus}`,
           description: `${c.name} — Alasan: ${reason}`,
         });
-        return { ...c, status: nextStatus };
+        const updated = { ...c, status: nextStatus } as Campus;
+        void upsertSupabaseRecord('campuses', updated);
+        return updated;
       })
     );
   };
@@ -734,6 +786,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       registeredAt: new Date().toISOString().slice(0, 10),
     };
     setDonors((prev) => [newDonor, ...prev]);
+    void upsertSupabaseRecord('donors', newDonor);
     addActivity('admin', 'Kementerian / Admin', 'Mendaftarkan akun donatur baru', donor.name, 'Akun');
     notify({
       type: 'success',
@@ -760,7 +813,9 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
           title: `Status Donatur Diperbarui: ${nextStatus}`,
           description: `${d.name} — Alasan: ${reason}`,
         });
-        return { ...d, status: nextStatus };
+        const updated = { ...d, status: nextStatus } as Donor;
+        void upsertSupabaseRecord('donors', updated);
+        return updated;
       })
     );
   };
@@ -822,11 +877,13 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
           title: approved ? 'Program Disetujui & Dibuka' : 'Program Ditolak',
           description: `${p.title}${reason ? ` — ${reason}` : ''}`,
         });
-        return {
+        const updated: ScholarshipProgram = {
           ...p,
           status: nextStatus,
           rejectionReason: approved ? undefined : reason,
         };
+        void upsertSupabaseRecord('programs', updated);
+        return updated;
       })
     );
     return true;
@@ -951,6 +1008,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       createdAt: new Date().toISOString().slice(0, 10),
     };
     setPrograms((prev) => [newProg, ...prev]);
+    void upsertSupabaseRecord('programs', newProg);
     addActivity(
       'donor',
       donor?.name || 'Donatur',
@@ -1029,11 +1087,12 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       const confirmedHash = receipt?.hash || txResponse.hash;
 
       setPrograms((prev) =>
-        prev.map((p) =>
-          p.id === programId
-            ? { ...p, escrowDeposited: p.escrowDeposited + amount }
-            : p
-        )
+        prev.map((p) => {
+          if (p.id !== programId) return p;
+          const updated = { ...p, escrowDeposited: p.escrowDeposited + amount };
+          void upsertSupabaseRecord('programs', updated);
+          return updated;
+        })
       );
 
       const newTx: MockTransaction = {
@@ -1051,6 +1110,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
         note: `Deposit SepoliaETH ke smart contract escrow`,
       };
       setTransactions((prev) => [newTx, ...prev]);
+      void upsertSupabaseRecord('transactions', newTx);
       addActivity(
         'donor',
         donor.name,
@@ -1102,16 +1162,17 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
 
       // Allocate funds (principal + gas buffer) from escrow to campus wallet
       setPrograms((prev) =>
-        prev.map((p) =>
-          p.id === prog.id
-            ? {
-                ...p,
-                allocatedToCampus: Number(
-                  (p.allocatedToCampus + totalAllocationWithGas).toFixed(6)
-                ),
-              }
-            : p
-        )
+        prev.map((p) => {
+          if (p.id !== prog.id) return p;
+          const updated = {
+            ...p,
+            allocatedToCampus: Number(
+              (p.allocatedToCampus + totalAllocationWithGas).toFixed(6)
+            ),
+          };
+          void upsertSupabaseRecord('programs', updated);
+          return updated;
+        })
       );
 
       if (campus && donor) {
@@ -1132,28 +1193,30 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
           note: `Alokasi ${formatRupiah(recipientAmount)} untuk ${student?.name} + cadangan gas ${formatRupiah(GAS_BUFFER_PER_TX)}`,
         };
         setTransactions((prev) => [txAlloc, ...prev]);
+        void upsertSupabaseRecord('transactions', txAlloc);
       }
     }
 
     setApplications((prev) =>
-      prev.map((a) =>
-        a.id === applicationId
-          ? {
-              ...a,
+      prev.map((a) => {
+        if (a.id !== applicationId) return a;
+        const updated: ScholarshipApplication = {
+          ...a,
+          status: approved ? 'Disetujui Donatur' : 'Ditolak Donatur',
+          donorNote: note,
+          timeline: [
+            ...a.timeline,
+            {
               status: approved ? 'Disetujui Donatur' : 'Ditolak Donatur',
-              donorNote: note,
-              timeline: [
-                ...a.timeline,
-                {
-                  status: approved ? 'Disetujui Donatur' : 'Ditolak Donatur',
-                  date: new Date().toISOString().slice(0, 10),
-                  actor: donor?.name || 'Donatur',
-                  note,
-                },
-              ],
-            }
-          : a
-      )
+              date: new Date().toISOString().slice(0, 10),
+              actor: donor?.name || 'Donatur',
+              note,
+            },
+          ],
+        };
+        void upsertSupabaseRecord('applications', updated);
+        return updated;
+      })
     );
 
     addActivity(
@@ -1291,6 +1354,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       registeredAt: new Date().toISOString().slice(0, 10),
     };
     setStudents((prev) => [newStudent, ...prev]);
+    void upsertSupabaseRecord('students', newStudent);
     addActivity('campus', campus?.name || 'Kampus', 'Mendaftarkan wallet mahasiswa baru', student.name, 'Akun');
     notify({
       type: 'success',
@@ -1348,7 +1412,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
           student?.name || applicationId,
           'Verifikasi'
         );
-        return {
+        const updated: ScholarshipApplication = {
           ...a,
           status: nextStatus,
           checklist,
@@ -1364,6 +1428,8 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
             },
           ],
         };
+        void upsertSupabaseRecord('applications', updated);
+        return updated;
       })
     );
 
@@ -1382,25 +1448,26 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     const student = students.find((s) => s.id === app.studentId);
 
     setApplications((prev) =>
-      prev.map((a) =>
-        a.id === applicationId
-          ? {
-              ...a,
-              status: 'Menunggu Persetujuan Donatur',
-              recommendedAmount: prog?.amountPerRecipient || 0,
-              campusNote: note || a.campusNote,
-              timeline: [
-                ...a.timeline,
-                {
-                  status: 'Direkomendasikan ke Donatur',
-                  date: new Date().toISOString().slice(0, 10),
-                  actor: campus?.name || 'Kampus',
-                  note,
-                },
-              ],
-            }
-          : a
-      )
+      prev.map((a) => {
+        if (a.id !== applicationId) return a;
+        const updated: ScholarshipApplication = {
+          ...a,
+          status: 'Menunggu Persetujuan Donatur',
+          recommendedAmount: prog?.amountPerRecipient || 0,
+          campusNote: note || a.campusNote,
+          timeline: [
+            ...a.timeline,
+            {
+              status: 'Direkomendasikan ke Donatur',
+              date: new Date().toISOString().slice(0, 10),
+              actor: campus?.name || 'Kampus',
+              note,
+            },
+          ],
+        };
+        void upsertSupabaseRecord('applications', updated);
+        return updated;
+      })
     );
 
     addActivity(
@@ -1483,9 +1550,12 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       const confirmedHash = receipt?.hash || txResponse.hash;
 
       setPrograms((prev) =>
-        prev.map((p) =>
-          p.id === prog.id ? { ...p, disbursedToStudents: p.disbursedToStudents + amount } : p
-        )
+        prev.map((p) => {
+          if (p.id !== prog.id) return p;
+          const updated = { ...p, disbursedToStudents: p.disbursedToStudents + amount };
+          void upsertSupabaseRecord('programs', updated);
+          return updated;
+        })
       );
 
       const tx: MockTransaction = {
@@ -1503,6 +1573,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
         note: `Penyaluran SepoliaETH beasiswa ${prog.title}`,
       };
       setTransactions((prev) => [tx, ...prev]);
+      void upsertSupabaseRecord('transactions', tx);
 
       addActivity(
         'campus',
@@ -1596,6 +1667,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     };
 
     setApplications((prev) => [newApp, ...prev]);
+    void upsertSupabaseRecord('applications', newApp);
     addActivity('student', student.name, 'Mengajukan pendaftaran beasiswa', prog.title, 'Program');
     notify({
       type: 'success',
@@ -1623,30 +1695,31 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
 
     const nowDate = new Date().toISOString().slice(0, 10);
     setApplications((prev) =>
-      prev.map((a) =>
-        a.id === applicationId
-          ? {
-              ...a,
-              motivationEssay: essay,
-              documents: docs.map((d, idx) => ({
-                ...d,
-                id: `doc-${Date.now()}-${idx}`,
-                uploadedAt: nowDate,
-                verified: false,
-              })),
-              status: 'Diajukan',
-              timeline: [
-                ...a.timeline,
-                {
-                  status: 'Diajukan (Perbaikan)',
-                  date: nowDate,
-                  actor: student?.name || 'Mahasiswa',
-                  note: 'Dokumen perbaikan telah diunggah ulang',
-                },
-              ],
-            }
-          : a
-      )
+      prev.map((a) => {
+        if (a.id !== applicationId) return a;
+        const updated: ScholarshipApplication = {
+          ...a,
+          motivationEssay: essay,
+          documents: docs.map((d, idx) => ({
+            ...d,
+            id: `doc-${Date.now()}-${idx}`,
+            uploadedAt: nowDate,
+            verified: false,
+          })),
+          status: 'Diajukan',
+          timeline: [
+            ...a.timeline,
+            {
+              status: 'Diajukan (Perbaikan)',
+              date: nowDate,
+              actor: student?.name || 'Mahasiswa',
+              note: 'Dokumen perbaikan telah diunggah ulang',
+            },
+          ],
+        };
+        void upsertSupabaseRecord('applications', updated);
+        return updated;
+      })
     );
 
     notify({
