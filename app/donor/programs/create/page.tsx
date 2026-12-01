@@ -12,6 +12,7 @@ export default function DonorCreateProgramPage() {
   const donor = donors.find((d) => d.id === activeDonorId);
 
   const [step, setStep] = useState(1);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [allCampuses, setAllCampuses] = useState(true);
   const [selectedCampuses, setSelectedCampuses] = useState<string[]>([]);
 
@@ -41,14 +42,15 @@ export default function DonorCreateProgramPage() {
     );
   };
 
-  const handleSave = (asDraft: boolean) => {
+  const handleSave = async (asDraft: boolean) => {
     const targetIds = allCampuses
       ? ['ALL']
       : selectedCampuses.length > 0
       ? selectedCampuses
       : ['ALL'];
 
-    createProgram({
+    setIsSubmitting(true);
+    const ok = await createProgram({
       title: form.title || 'Program Beasiswa Baru',
       description: form.description || 'Deskripsi program beasiswa.',
       category: form.category,
@@ -68,8 +70,11 @@ export default function DonorCreateProgramPage() {
       requiredDocuments: form.documentsText.split('\n').filter(Boolean),
       status: asDraft ? 'Draft' : 'Menunggu Verifikasi',
     });
+    setIsSubmitting(false);
 
-    router.push('/donor/programs');
+    if (ok) {
+      router.push('/donor/programs');
+    }
   };
 
   const steps = [
@@ -418,19 +423,23 @@ export default function DonorCreateProgramPage() {
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => handleSave(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold cursor-pointer disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
                 <span>Simpan Draft</span>
               </button>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => handleSave(false)}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-4 h-4" />
-                <span>Ajukan Verifikasi</span>
+                <span>
+                  {isSubmitting ? 'Menyimpan ke Sepolia...' : 'Ajukan Verifikasi'}
+                </span>
               </button>
             </div>
           )}

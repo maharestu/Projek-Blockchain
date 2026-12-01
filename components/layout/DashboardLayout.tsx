@@ -29,6 +29,7 @@ import {
   LogOut,
   ShieldCheck,
   Send,
+  RefreshCw,
 } from 'lucide-react';
 
 interface NavItem {
@@ -105,6 +106,8 @@ export default function DashboardLayout({
     activeCampusId,
     activeDonorId,
     activeStudentId,
+    isSyncingPrograms,
+    syncOnChainPrograms,
     logout,
   } = useMockApp();
 
@@ -259,6 +262,18 @@ export default function DashboardLayout({
             </div>
 
             <div className="flex items-center gap-2.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => syncOnChainPrograms()}
+                disabled={isSyncingPrograms}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                title="Sinkronkan program terbaru dari Smart Contract Sepolia"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${isSyncingPrograms ? 'animate-spin' : ''}`}
+                />
+                <span>{isSyncingPrograms ? 'Sinkronisasi...' : 'Sync Sepolia'}</span>
+              </button>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
                 Sepolia Testnet

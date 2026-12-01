@@ -39,6 +39,8 @@ export const SCHOLARSHIP_CONTRACT_ABI = [
   'function startDisbursing(uint256 scholarshipId) external',
   'function completeScholarship(uint256 scholarshipId) external',
   'function nextScholarshipId() external view returns (uint256)',
+  'function scholarships(uint256 id) external view returns (uint256 id, address donor, bool allCampusesAllowed, string metadataURI, uint256 targetAmount, uint256 totalFunded, uint256 totalCommitted, uint256 totalDisbursed, uint64 startTime, uint64 endTime, uint256 maxRecipients, uint8 status, bool cancellationRequested)',
+  'function programAllowedCampuses(uint256 scholarshipId, address campus) external view returns (bool)',
 
   // Funding
   'function fundScholarship(uint256 scholarshipId) external payable',
@@ -153,11 +155,27 @@ export async function getScholarshipContractReadOnly() {
   if (!contractAddr) return null;
 
   if (typeof window !== 'undefined' && window.ethereum) {
-    await ensureSepoliaNetwork();
-    const provider = new ethers.BrowserProvider(
-      window.ethereum as ethers.Eip1193Provider
-    );
-    return new ethers.Contract(contractAddr, SCHOLARSHIP_CONTRACT_ABI, provider);
+    try {
+      const chainId = (await window.ethereum.request({
+        method: 'eth_chainId',
+      })) as string;
+      if (chainId?.toLowerCase() === SEPOLIA_CHAIN_ID_HEX) {
+        const provider = new ethers.BrowserProvider(
+          window.ethereum as ethers.Eip1193Provider
+        );
+        return new ethers.Contract(contractAddr, SCHOLARSHIP_CONTRACT_ABI, provider);
+      }
+    } catch {
+      // fallback to public Sepolia RPC below
+    }
   }
-  return null;
+
+  const fallbackProvider = new ethers.JsonRpcProvider(
+    'https://ethereum-sepolia-rpc.publicnode.com'
+  );
+  return new ethers.Contract(
+    contractAddr,
+    SCHOLARSHIP_CONTRACT_ABI,
+    fallbackProvider
+  );
 }

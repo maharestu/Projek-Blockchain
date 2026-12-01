@@ -66,6 +66,8 @@ interface MockAppContextType {
   formatRupiah: (amount: number) => string;
   notify: (toast: Omit<ToastMessage, 'id'>) => void;
   dismissToast: (id: string) => void;
+  isSyncingPrograms: boolean;
+  syncOnChainPrograms: () => Promise<void>;
 
   // Auth
   loginByWallet: (wallet: string) => Promise<{
@@ -80,7 +82,7 @@ interface MockAppContextType {
   toggleCampusStatus: (campusId: string, reason: string) => void;
   addDonor: (donor: Omit<Donor, 'id' | 'registeredAt' | 'status'>) => Promise<boolean>;
   toggleDonorStatus: (donorId: string, reason: string) => void;
-  verifyProgram: (programId: string, approved: boolean, reason?: string) => void;
+  verifyProgram: (programId: string, approved: boolean, reason?: string) => Promise<boolean>;
   decideCancellation: (requestId: string, approved: boolean, reason: string) => void;
 
   // Donor Actions
@@ -89,7 +91,7 @@ interface MockAppContextType {
       ScholarshipProgram,
       'id' | 'donorId' | 'escrowDeposited' | 'allocatedToCampus' | 'disbursedToStudents' | 'createdAt'
     >
-  ) => void;
+  ) => Promise<boolean>;
   submitProgramForVerification: (programId: string) => void;
   depositToEscrow: (programId: string, amount: number) => Promise<boolean>;
   decideRecipient: (applicationId: string, approved: boolean, note: string) => void;
@@ -144,6 +146,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
   const [activeStudentId, setActiveStudentId] = useState<string>('');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [isSyncingPrograms, setIsSyncingPrograms] = useState(false);
 
   // Hydrate from localStorage
   useEffect(() => {
@@ -227,6 +230,169 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
   const dismissToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
+
+  const syncOnChainPrograms = async () => {
+    if (!getConfiguredContractAddress()) return;
+    setIsSyncingPrograms(true);
+    try {
+      const contract = await getScholarshipContractReadOnly();
+      if (!contract) return;
+
+      const nextId = Number(await contract.nextScholarshipId());
+      if (!Number.isFinite(nextId) || nextId <= 1) return;
+
+      const statusMap: Record<number, ProgramStatus> = {
+        0: 'Menunggu Verifikasi', // On-chain Draft -> menunggu verifikasi Admin
+        1: 'Dibuka', // On-chain Verified -> dibuka untuk pendaftaran
+        2: 'Dibuka', // Fundraising
+        3: 'Seleksi', // Selection
+        4: 'Aktif', // Disbursing
+        5: 'Selesai', // Completed
+        6: 'Dibatalkan', // Cancelled
+        7: 'Ditolak', // Rejected
+      };
+
+      const fetchedPrograms: ScholarshipProgram[] = [];
+      const discoveredDonors: Donor[] = [];
+
+      for (let i = 1; i < nextId; i++) {
+        try {
+          const raw = await contract.scholarships(i);
+          const onChainId = Number(raw.id ?? raw[0]);
+          if (!onChainId) continue;
+
+          const donorAddr = String(raw.donor ?? raw[1]);
+          const allCampusesAllowed = Boolean(raw.allCampusesAllowed ?? raw[2]);
+          const metadataURI = String(raw.metadataURI ?? raw[3] ?? '');
+          const targetWei = raw.targetAmount ?? raw[4] ?? BigInt(0);
+          const fundedWei = raw.totalFunded ?? raw[5] ?? BigInt(0);
+          const committedWei = raw.totalCommitted ?? raw[6] ?? BigInt(0);
+          const disbursedWei = raw.totalDisbursed ?? raw[7] ?? BigInt(0);
+          const startUnix = Number(raw.startTime ?? raw[8] ?? 0);
+          const endUnix = Number(raw.endTime ?? raw[9] ?? 0);
+          const maxRecipients = Number(raw.maxRecipients ?? raw[10] ?? 1);
+          const statusCode = Number(raw.status ?? raw[11] ?? 0);
+
+          let meta: {
+            title?: string;
+            description?: string;
+            category?: string;
+            targetDegree?: string;
+            criteria?: string;
+            amountPerRecipient?: number;
+            scholarshipPeriod?: string;
+            requirements?: string[];
+            requiredDocuments?: string[];
+            targetCampusIds?: string[];
+          } = {};
+
+          try {
+            meta = JSON.parse(metadataURI);
+          } catch {
+            meta = { title: metadataURI || `Program Beasiswa #${onChainId}` };
+          }
+
+          const totalBudget = Number(ethers.formatEther(targetWei));
+          const quota = maxRecipients > 0 ? maxRecipients : 1;
+          const amountPerRecipient =
+            meta.amountPerRecipient ?? Number((totalBudget / quota).toFixed(6));
+
+          const donorId = `donor-${donorAddr.slice(2, 8).toLowerCase()}`;
+          if (
+            !discoveredDonors.some(
+              (d) => d.walletAddress.toLowerCase() === donorAddr.toLowerCase()
+            )
+          ) {
+            discoveredDonors.push({
+              id: donorId,
+              name: `Donatur (${donorAddr.slice(0, 6)}...${donorAddr.slice(-4)})`,
+              organizationType: 'Yayasan',
+              walletAddress: donorAddr,
+              email: '-',
+              phone: '-',
+              status: 'Aktif',
+              registeredAt: new Date().toISOString().slice(0, 10),
+            });
+          }
+
+          const startStr = startUnix
+            ? new Date(startUnix * 1000).toISOString().slice(0, 10)
+            : new Date().toISOString().slice(0, 10);
+          const endStr = endUnix
+            ? new Date(endUnix * 1000).toISOString().slice(0, 10)
+            : new Date().toISOString().slice(0, 10);
+
+          fetchedPrograms.push({
+            id: `onchain-prog-${onChainId}`,
+            onChainId,
+            donorId,
+            title: meta.title || `Program Beasiswa #${onChainId}`,
+            category: meta.category || 'Beasiswa Sepolia',
+            description: meta.description || 'Program beasiswa tercatat di jaringan Sepolia.',
+            targetCampusIds: allCampusesAllowed
+              ? ['ALL']
+              : meta.targetCampusIds && meta.targetCampusIds.length > 0
+              ? meta.targetCampusIds
+              : ['ALL'],
+            targetDegree: meta.targetDegree || 'S1 / D4',
+            criteria: meta.criteria || 'Mahasiswa aktif terdaftar kampus mitra',
+            quota,
+            amountPerRecipient,
+            totalBudget,
+            escrowDeposited: Number(ethers.formatEther(fundedWei)),
+            allocatedToCampus: Number(ethers.formatEther(committedWei)),
+            disbursedToStudents: Number(ethers.formatEther(disbursedWei)),
+            assetSymbol: 'SepoliaETH',
+            openDate: startStr,
+            closeDate: endStr,
+            selectionDate: endStr,
+            announcementDate: endStr,
+            scholarshipPeriod: meta.scholarshipPeriod || '2026/2027',
+            requirements: meta.requirements || ['Mahasiswa aktif terdaftar di kampus mitra'],
+            requiredDocuments: meta.requiredDocuments || ['Transkrip Nilai Resmi'],
+            status: statusMap[statusCode] || 'Menunggu Verifikasi',
+            createdAt: startStr,
+          });
+        } catch {
+          // skip unreadable index
+        }
+      }
+
+      if (discoveredDonors.length > 0) {
+        setDonors((prev) => {
+          const merged = [...prev];
+          for (const d of discoveredDonors) {
+            if (
+              !merged.some(
+                (x) => x.walletAddress.toLowerCase() === d.walletAddress.toLowerCase()
+              )
+            ) {
+              merged.push(d);
+            }
+          }
+          return merged;
+        });
+      }
+
+      if (fetchedPrograms.length > 0) {
+        setPrograms((prev) => {
+          const nonOnChain = prev.filter((p) => !p.onChainId);
+          return [...fetchedPrograms.reverse(), ...nonOnChain];
+        });
+      }
+    } catch {
+      // ignore RPC errors on background sync
+    } finally {
+      setIsSyncingPrograms(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isHydrated) {
+      syncOnChainPrograms();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHydrated]);
 
   const addActivity = (
     actorRole: UserRole,
@@ -599,7 +765,45 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const verifyProgram = (programId: string, approved: boolean, reason?: string) => {
+  const verifyProgram = async (
+    programId: string,
+    approved: boolean,
+    reason?: string
+  ): Promise<boolean> => {
+    const targetProg = programs.find((p) => p.id === programId);
+    if (!targetProg) return false;
+
+    if (getConfiguredContractAddress() && targetProg.onChainId) {
+      try {
+        const contract = await getScholarshipContractWithSigner();
+        const tx = approved
+          ? await contract.verifyScholarship(targetProg.onChainId)
+          : await contract.rejectScholarship(
+              targetProg.onChainId,
+              reason || 'Ditolak oleh Admin'
+            );
+        notify({
+          type: 'info',
+          title: approved
+            ? 'Memverifikasi Program di Sepolia'
+            : 'Menolak Program di Sepolia',
+          description: 'Menunggu konfirmasi transaksi MetaMask...',
+        });
+        await tx.wait();
+      } catch (err: unknown) {
+        const e = err as { code?: string | number; shortMessage?: string; message?: string };
+        notify({
+          type: 'error',
+          title: 'Verifikasi On-Chain Gagal',
+          description:
+            e?.code === 'ACTION_REJECTED' || e?.code === 4001
+              ? 'Transaksi MetaMask dibatalkan.'
+              : e?.shortMessage || e?.message || 'Gagal memperbarui status program di Sepolia.',
+        });
+        return false;
+      }
+    }
+
     setPrograms((prev) =>
       prev.map((p) => {
         if (p.id !== programId) return p;
@@ -607,7 +811,9 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
         addActivity(
           'admin',
           'Kementerian / Admin',
-          approved ? 'Menyetujui & membuka program beasiswa' : `Menolak program (${reason || '-'})`,
+          approved
+            ? 'Menyetujui & membuka program beasiswa'
+            : `Menolak program (${reason || '-'})`,
           p.title,
           'Program'
         );
@@ -623,6 +829,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
         };
       })
     );
+    return true;
   };
 
   const decideCancellation = (requestId: string, approved: boolean, reason: string) => {
@@ -664,16 +871,79 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // ==================== DONOR ACTIONS ====================
-  const createProgram = (
+  const createProgram = async (
     data: Omit<
       ScholarshipProgram,
       'id' | 'donorId' | 'escrowDeposited' | 'allocatedToCampus' | 'disbursedToStudents' | 'createdAt'
     >
-  ) => {
+  ): Promise<boolean> => {
     const donor = donors.find((d) => d.id === activeDonorId);
+    let createdOnChainId: number | undefined;
+
+    if (getConfiguredContractAddress() && data.status !== 'Draft') {
+      try {
+        const contract = await getScholarshipContractWithSigner();
+        const metadataJson = JSON.stringify({
+          title: data.title,
+          description: data.description,
+          category: data.category,
+          targetDegree: data.targetDegree,
+          criteria: data.criteria,
+          amountPerRecipient: data.amountPerRecipient,
+          scholarshipPeriod: data.scholarshipPeriod,
+          requirements: data.requirements,
+          requiredDocuments: data.requiredDocuments,
+          targetCampusIds: data.targetCampusIds,
+        });
+
+        const startUnix = Math.floor(new Date(data.openDate).getTime() / 1000);
+        const endUnix = Math.max(
+          startUnix + 86400,
+          Math.floor(new Date(data.closeDate).getTime() / 1000)
+        );
+        const allCampusesAllowed = data.targetCampusIds.includes('ALL');
+        const allowedCampusWallets = allCampusesAllowed
+          ? []
+          : data.targetCampusIds
+              .map((cid) => campuses.find((c) => c.id === cid)?.walletAddress)
+              .filter((w): w is string => Boolean(w));
+
+        const tx = await contract.createScholarship(
+          metadataJson,
+          ethers.parseEther(data.totalBudget.toString()),
+          startUnix,
+          endUnix,
+          BigInt(data.quota),
+          allCampusesAllowed,
+          allowedCampusWallets
+        );
+
+        notify({
+          type: 'info',
+          title: 'Menyimpan Program ke Sepolia',
+          description: 'Menunggu konfirmasi transaksi MetaMask...',
+        });
+        await tx.wait();
+        const nextId = Number(await contract.nextScholarshipId());
+        createdOnChainId = nextId - 1;
+      } catch (err: unknown) {
+        const e = err as { code?: string | number; shortMessage?: string; message?: string };
+        notify({
+          type: 'error',
+          title: 'Pembuatan Program On-Chain Gagal',
+          description:
+            e?.code === 'ACTION_REJECTED' || e?.code === 4001
+              ? 'Transaksi MetaMask dibatalkan.'
+              : e?.shortMessage || e?.message || 'Gagal membuat program di Smart Contract Sepolia.',
+        });
+        return false;
+      }
+    }
+
     const newProg: ScholarshipProgram = {
       ...data,
-      id: `prog-${Date.now()}`,
+      id: createdOnChainId ? `onchain-prog-${createdOnChainId}` : `prog-${Date.now()}`,
+      onChainId: createdOnChainId,
       donorId: activeDonorId,
       escrowDeposited: 0,
       allocatedToCampus: 0,
@@ -690,9 +960,10 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     );
     notify({
       type: 'success',
-      title: data.status === 'Draft' ? 'Draft Program Disimpan' : 'Program Diajukan ke Admin',
+      title: data.status === 'Draft' ? 'Draft Program Disimpan' : 'Program Diajukan ke Admin (Sepolia)',
       description: `${data.title} berhasil dibuat.`,
     });
+    return true;
   };
 
   const submitProgramForVerification = (programId: string) => {
@@ -1406,6 +1677,8 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
         formatRupiah,
         notify,
         dismissToast,
+        isSyncingPrograms,
+        syncOnChainPrograms,
         loginByWallet,
         logout,
         addCampus,
