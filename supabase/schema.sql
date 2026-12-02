@@ -8,6 +8,10 @@ create table if not exists public.educhain_records (
   primary key (collection, id)
 );
 
+-- Berikan izin akses tabel ke role anon & authenticated
+grant usage on schema public to anon, authenticated;
+grant all on table public.educhain_records to anon, authenticated;
+
 -- Aktifkan RLS dengan policy akses untuk aplikasi web
 alter table public.educhain_records enable row level security;
 

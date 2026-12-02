@@ -22,9 +22,11 @@ export function isSupabaseConfigured(): boolean {
 function getHeaders(prefer?: string): HeadersInit {
   const headers: Record<string, string> = {
     apikey: SUPABASE_KEY,
-    Authorization: `Bearer ${SUPABASE_KEY}`,
     'Content-Type': 'application/json',
   };
+  if (SUPABASE_KEY.startsWith('eyJ')) {
+    headers['Authorization'] = `Bearer ${SUPABASE_KEY}`;
+  }
   if (prefer) {
     headers['Prefer'] = prefer;
   }

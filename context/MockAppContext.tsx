@@ -153,20 +153,22 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
   const [isHydrated, setIsHydrated] = useState(false);
   const [isSyncingPrograms, setIsSyncingPrograms] = useState(false);
 
-  // Hydrate from localStorage
+  // Hydrate session (and local-only fallback collections if Supabase is not configured)
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.campuses) setCampuses(parsed.campuses);
-        if (parsed.donors) setDonors(parsed.donors);
-        if (parsed.students) setStudents(parsed.students);
-        if (parsed.programs) setPrograms(parsed.programs);
-        if (parsed.applications) setApplications(parsed.applications);
-        if (parsed.transactions) setTransactions(parsed.transactions);
-        if (parsed.cancellationRequests) setCancellationRequests(parsed.cancellationRequests);
-        if (parsed.activities) setActivities(parsed.activities);
+        if (!isSupabaseConfigured()) {
+          if (parsed.campuses) setCampuses(parsed.campuses);
+          if (parsed.donors) setDonors(parsed.donors);
+          if (parsed.students) setStudents(parsed.students);
+          if (parsed.programs) setPrograms(parsed.programs);
+          if (parsed.applications) setApplications(parsed.applications);
+          if (parsed.transactions) setTransactions(parsed.transactions);
+          if (parsed.cancellationRequests) setCancellationRequests(parsed.cancellationRequests);
+          if (parsed.activities) setActivities(parsed.activities);
+        }
         if (parsed.currentRole) setCurrentRole(parsed.currentRole);
         if (parsed.activeWallet) setActiveWallet(parsed.activeWallet);
         if (parsed.activeCampusId) setActiveCampusId(parsed.activeCampusId);
@@ -180,28 +182,34 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Persist to localStorage
+  // Persist session (and local-only fallback collections if Supabase is not configured)
   useEffect(() => {
     if (!isHydrated) return;
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          campuses,
-          donors,
-          students,
-          programs,
-          applications,
-          transactions,
-          cancellationRequests,
-          activities,
-          currentRole,
-          activeWallet,
-          activeCampusId,
-          activeDonorId,
-          activeStudentId,
-        })
-      );
+      const payload = isSupabaseConfigured()
+        ? {
+            currentRole,
+            activeWallet,
+            activeCampusId,
+            activeDonorId,
+            activeStudentId,
+          }
+        : {
+            campuses,
+            donors,
+            students,
+            programs,
+            applications,
+            transactions,
+            cancellationRequests,
+            activities,
+            currentRole,
+            activeWallet,
+            activeCampusId,
+            activeDonorId,
+            activeStudentId,
+          };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // ignore quota errors
     }
