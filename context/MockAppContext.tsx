@@ -1109,6 +1109,30 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
           SCHOLARSHIP_CONTRACT_ABI,
           signer
         );
+        const rawProg = await contract.scholarships(prog.onChainId);
+        const onChainStatus = Number(rawProg?.status ?? rawProg?.[11] ?? 0);
+
+        if (onChainStatus === 0) {
+          notify({
+            type: 'error',
+            title: 'Program Belum Diverifikasi Admin',
+            description:
+              'Program masih berstatus Draft di Smart Contract Sepolia. Admin harus menyetujui program terlebih dahulu di /admin/program-verification.',
+          });
+          return false;
+        }
+
+        if (onChainStatus === 1) {
+          notify({
+            type: 'info',
+            title: 'Membuka Tahap Pendanaan (1/2)',
+            description:
+              'Program sudah diverifikasi Admin. Konfirmasi di MetaMask untuk membuka tahap pendanaan...',
+          });
+          const openTx = await contract.openFundraising(prog.onChainId);
+          await openTx.wait();
+        }
+
         txResponse = await contract.fundScholarship(prog.onChainId, {
           value: valueWei,
         });
