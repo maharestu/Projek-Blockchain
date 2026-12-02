@@ -116,6 +116,8 @@ export interface ScholarshipApplication {
   id: string;
   programId: string;
   studentId: string;
+  studentWallet?: string;
+  studentName?: string;
   campusId: string;
   submittedAt: string;
   motivationEssay: string;

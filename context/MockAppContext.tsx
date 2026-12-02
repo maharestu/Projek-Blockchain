@@ -598,24 +598,23 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
 
           if (roleHash === CAMPUS_ROLE_HASH) {
             const newId = `campus-${trimmed.slice(2, 8).toLowerCase()}`;
+            const newCampus: Campus = {
+              id: newId,
+              name: `Kampus (${trimmed.slice(0, 6)}...${trimmed.slice(-4)})`,
+              code: 'ON-CHAIN',
+              walletAddress: trimmed,
+              email: '-',
+              phone: '-',
+              city: 'Sepolia Terverifikasi',
+              status: 'Aktif',
+              registeredAt: new Date().toISOString().slice(0, 10),
+            };
             setCampuses((prev) =>
               prev.some((c) => c.walletAddress.toLowerCase() === normalized)
                 ? prev
-                : [
-                    {
-                      id: newId,
-                      name: `Kampus (${trimmed.slice(0, 6)}...${trimmed.slice(-4)})`,
-                      code: 'ON-CHAIN',
-                      walletAddress: trimmed,
-                      email: '-',
-                      phone: '-',
-                      city: 'Sepolia Terverifikasi',
-                      status: 'Aktif',
-                      registeredAt: new Date().toISOString().slice(0, 10),
-                    },
-                    ...prev,
-                  ]
+                : [newCampus, ...prev]
             );
+            void upsertSupabaseRecord('campuses', newCampus);
             setCurrentRole('campus');
             setActiveWallet(trimmed);
             setActiveCampusId(newId);
@@ -624,23 +623,22 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
 
           if (roleHash === DONOR_ROLE_HASH) {
             const newId = `donor-${trimmed.slice(2, 8).toLowerCase()}`;
+            const newDonor: Donor = {
+              id: newId,
+              name: `Donatur (${trimmed.slice(0, 6)}...${trimmed.slice(-4)})`,
+              organizationType: 'Yayasan',
+              walletAddress: trimmed,
+              email: '-',
+              phone: '-',
+              status: 'Aktif',
+              registeredAt: new Date().toISOString().slice(0, 10),
+            };
             setDonors((prev) =>
               prev.some((d) => d.walletAddress.toLowerCase() === normalized)
                 ? prev
-                : [
-                    {
-                      id: newId,
-                      name: `Donatur (${trimmed.slice(0, 6)}...${trimmed.slice(-4)})`,
-                      organizationType: 'Yayasan',
-                      walletAddress: trimmed,
-                      email: '-',
-                      phone: '-',
-                      status: 'Aktif',
-                      registeredAt: new Date().toISOString().slice(0, 10),
-                    },
-                    ...prev,
-                  ]
+                : [newDonor, ...prev]
             );
+            void upsertSupabaseRecord('donors', newDonor);
             setCurrentRole('donor');
             setActiveWallet(trimmed);
             setActiveDonorId(newId);
@@ -668,44 +666,42 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
               campusWallet &&
               campusWallet !== ethers.ZeroAddress
             ) {
-              setCampuses((prev) => [
-                {
-                  id: campusId,
-                  name: `Kampus (${campusWallet.slice(0, 6)}...${campusWallet.slice(-4)})`,
-                  code: 'ON-CHAIN',
-                  walletAddress: campusWallet,
-                  email: '-',
-                  phone: '-',
-                  city: 'Sepolia Terverifikasi',
-                  status: 'Aktif',
-                  registeredAt: new Date().toISOString().slice(0, 10),
-                },
-                ...prev,
-              ]);
+              const newCampus: Campus = {
+                id: campusId,
+                name: `Kampus (${campusWallet.slice(0, 6)}...${campusWallet.slice(-4)})`,
+                code: 'ON-CHAIN',
+                walletAddress: campusWallet,
+                email: '-',
+                phone: '-',
+                city: 'Sepolia Terverifikasi',
+                status: 'Aktif',
+                registeredAt: new Date().toISOString().slice(0, 10),
+              };
+              setCampuses((prev) => [newCampus, ...prev]);
+              void upsertSupabaseRecord('campuses', newCampus);
             }
 
             const newId = `student-${trimmed.slice(2, 8).toLowerCase()}`;
+            const newStudent: Student = {
+              id: newId,
+              name: `Mahasiswa (${trimmed.slice(0, 6)}...${trimmed.slice(-4)})`,
+              nim: '-',
+              campusId,
+              major: '-',
+              degree: 'S1',
+              semester: 1,
+              gpa: 0,
+              email: '-',
+              walletAddress: trimmed,
+              status: 'Aktif',
+              registeredAt: new Date().toISOString().slice(0, 10),
+            };
             setStudents((prev) =>
               prev.some((s) => s.walletAddress.toLowerCase() === normalized)
                 ? prev
-                : [
-                    {
-                      id: newId,
-                      name: `Mahasiswa (${trimmed.slice(0, 6)}...${trimmed.slice(-4)})`,
-                      nim: '-',
-                      campusId,
-                      major: '-',
-                      degree: 'S1',
-                      semester: 1,
-                      gpa: 0,
-                      email: '-',
-                      walletAddress: trimmed,
-                      status: 'Aktif',
-                      registeredAt: new Date().toISOString().slice(0, 10),
-                    },
-                    ...prev,
-                  ]
+                : [newStudent, ...prev]
             );
+            void upsertSupabaseRecord('students', newStudent);
             setCurrentRole('student');
             setActiveWallet(trimmed);
             setActiveStudentId(newId);
@@ -1589,20 +1585,52 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
 
-    const prog = programs.find((p) => p.id === app.programId);
+    const prog =
+      programs.find((p) => p.id === app.programId) ||
+      (app.programId.startsWith('onchain-prog-')
+        ? programs.find(
+            (p) => p.onChainId === Number(app.programId.replace('onchain-prog-', ''))
+          )
+        : undefined);
     const campus = campuses.find((c) => c.id === app.campusId) ||
       campuses.find((c) => c.id === activeCampusId) || {
         id: app.campusId,
         name: 'Kampus Penyalur',
         walletAddress: activeWallet || '',
       };
-    const student = students.find((s) => s.id === app.studentId);
-    if (!prog || !student) {
+    const matchedStudent =
+      students.find((s) => s.id === app.studentId) ||
+      (app.studentWallet
+        ? students.find(
+            (s) => s.walletAddress.toLowerCase() === app.studentWallet!.toLowerCase()
+          )
+        : undefined) ||
+      (app.studentId.startsWith('student-0x') ||
+      (app.studentId.startsWith('student-') && app.studentId.length === 14)
+        ? students.find((s) =>
+            s.walletAddress
+              .toLowerCase()
+              .startsWith(`0x${app.studentId.slice(8).toLowerCase()}`)
+          )
+        : undefined);
+
+    const student =
+      matchedStudent ||
+      (app.studentWallet
+        ? {
+            id: app.studentId,
+            name: app.studentName || 'Mahasiswa Penerima',
+            walletAddress: app.studentWallet,
+          }
+        : undefined);
+
+    if (!prog || !student?.walletAddress) {
       notify({
         type: 'error',
-        title: 'Data Program atau Mahasiswa Tidak Ditemukan',
-        description:
-          'Silakan klik Sync Sepolia terlebih dahulu agar data program dan mahasiswa tersinkron.',
+        title: 'Data Program atau Wallet Mahasiswa Tidak Ditemukan',
+        description: !prog
+          ? `Program (${app.programId}) belum tersinkron. Klik Sync Sepolia.`
+          : `Profil & wallet mahasiswa (${app.studentId}) belum ada di Supabase. Minta mahasiswa buka menu Profil lalu simpan atau daftarkan ulang.`,
       });
       return false;
     }
@@ -1797,6 +1825,8 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       id: `app-${Date.now()}`,
       programId,
       studentId: student.id,
+      studentWallet: student.walletAddress,
+      studentName: student.name,
       campusId: student.campusId,
       submittedAt: nowDate,
       motivationEssay: essay,

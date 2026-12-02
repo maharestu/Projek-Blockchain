@@ -118,15 +118,43 @@ export default function CampusDisbursementsPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {approvedApps.map((app) => {
-                const student = students.find((s) => s.id === app.studentId);
-                const prog = programs.find((p) => p.id === app.programId);
+                const student =
+                  students.find((s) => s.id === app.studentId) ||
+                  (app.studentWallet
+                    ? students.find(
+                        (s) =>
+                          s.walletAddress.toLowerCase() ===
+                          app.studentWallet!.toLowerCase()
+                      )
+                    : undefined) ||
+                  (app.studentId.startsWith('student-') && app.studentId.length === 14
+                    ? students.find((s) =>
+                        s.walletAddress
+                          .toLowerCase()
+                          .startsWith(`0x${app.studentId.slice(8).toLowerCase()}`)
+                      )
+                    : undefined);
+                const displayStudentName =
+                  student?.name || app.studentName || `Mahasiswa (${app.studentId})`;
+                const displayStudentWallet =
+                  student?.walletAddress || app.studentWallet || '';
+                const prog =
+                  programs.find((p) => p.id === app.programId) ||
+                  (app.programId.startsWith('onchain-prog-')
+                    ? programs.find(
+                        (p) =>
+                          p.onChainId ===
+                          Number(app.programId.replace('onchain-prog-', ''))
+                      )
+                    : undefined);
                 const allocation = app.recommendedAmount || prog?.amountPerRecipient || 0;
                 const disbursed = transactions
                   .filter(
                     (t) =>
                       t.type === 'Penyaluran ke Mahasiswa' &&
                       t.programId === app.programId &&
-                      t.toWallet.toLowerCase() === student?.walletAddress.toLowerCase()
+                      displayStudentWallet &&
+                      t.toWallet.toLowerCase() === displayStudentWallet.toLowerCase()
                   )
                   .reduce((a, t) => a + t.amount, 0);
                 const remaining = Math.max(0, allocation - disbursed);
@@ -134,8 +162,8 @@ export default function CampusDisbursementsPage() {
                 return (
                   <tr key={app.id} className="hover:bg-slate-50/70">
                     <td className="py-3.5 px-4 space-y-1">
-                      <p className="font-bold text-slate-900">{student?.name}</p>
-                      <WalletAddress address={student?.walletAddress || ''} />
+                      <p className="font-bold text-slate-900">{displayStudentName}</p>
+                      <WalletAddress address={displayStudentWallet} />
                     </td>
                     <td className="py-3.5 px-4 font-semibold text-slate-700">
                       {prog?.title}
@@ -192,16 +220,28 @@ export default function CampusDisbursementsPage() {
             </div>
 
             {(() => {
-              const st = students.find((s) => s.id === disburseTarget.app.studentId);
+              const st =
+                students.find((s) => s.id === disburseTarget.app.studentId) ||
+                (disburseTarget.app.studentWallet
+                  ? students.find(
+                      (s) =>
+                        s.walletAddress.toLowerCase() ===
+                        disburseTarget.app.studentWallet!.toLowerCase()
+                    )
+                  : undefined);
+              const modalName =
+                st?.name || disburseTarget.app.studentName || 'Mahasiswa Penerima';
+              const modalWallet =
+                st?.walletAddress || disburseTarget.app.studentWallet || '';
               return (
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                   <div className="flex justify-between">
                     <span className="text-slate-500">Penerima</span>
-                    <strong>{st?.name}</strong>
+                    <strong>{modalName}</strong>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-slate-500">Wallet Tujuan</span>
-                    <WalletAddress address={st?.walletAddress || ''} />
+                    <WalletAddress address={modalWallet} />
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">Nominal Diterima Mahasiswa (Utuh)</span>
