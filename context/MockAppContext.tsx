@@ -414,7 +414,23 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
       if (fetchedPrograms.length > 0) {
         setPrograms((prev) => {
           const nonOnChain = prev.filter((p) => !p.onChainId);
-          return [...fetchedPrograms.reverse(), ...nonOnChain];
+          const mergedOnChain = fetchedPrograms.reverse().map((fp) => {
+            const existing = prev.find(
+              (p) => p.id === fp.id || p.onChainId === fp.onChainId
+            );
+            if (!existing) return fp;
+            return {
+              ...fp,
+              escrowDeposited: Math.max(fp.escrowDeposited, existing.escrowDeposited),
+              allocatedToCampus: Math.max(fp.allocatedToCampus, existing.allocatedToCampus),
+              disbursedToStudents: Math.max(
+                fp.disbursedToStudents,
+                existing.disbursedToStudents
+              ),
+              status: existing.status === 'Dibatalkan' ? 'Dibatalkan' : fp.status,
+            };
+          });
+          return [...mergedOnChain, ...nonOnChain];
         });
       }
     } catch {
@@ -1574,9 +1590,22 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const prog = programs.find((p) => p.id === app.programId);
-    const campus = campuses.find((c) => c.id === app.campusId);
+    const campus = campuses.find((c) => c.id === app.campusId) ||
+      campuses.find((c) => c.id === activeCampusId) || {
+        id: app.campusId,
+        name: 'Kampus Penyalur',
+        walletAddress: activeWallet || '',
+      };
     const student = students.find((s) => s.id === app.studentId);
-    if (!prog || !campus || !student) return false;
+    if (!prog || !student) {
+      notify({
+        type: 'error',
+        title: 'Data Program atau Mahasiswa Tidak Ditemukan',
+        description:
+          'Silakan klik Sync Sepolia terlebih dahulu agar data program dan mahasiswa tersinkron.',
+      });
+      return false;
+    }
 
     const alreadyDisbursedToStudent = transactions
       .filter(
