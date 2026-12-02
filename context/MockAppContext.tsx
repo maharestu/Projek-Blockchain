@@ -253,11 +253,15 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     setIsSyncingPrograms(true);
     try {
       // 1. Sinkronkan data bersama dari Supabase (jika dikonfigurasi)
+      let remoteDonorsList: Donor[] = donors;
       if (isSupabaseConfigured()) {
         const remote = await fetchAllSupabaseCollections();
         if (remote) {
           if (remote.campuses.length > 0) setCampuses(remote.campuses as Campus[]);
-          if (remote.donors.length > 0) setDonors(remote.donors as Donor[]);
+          if (remote.donors.length > 0) {
+            remoteDonorsList = remote.donors as Donor[];
+            setDonors(remoteDonorsList);
+          }
           if (remote.students.length > 0) setStudents(remote.students as Student[]);
           if (remote.programs.length > 0) setPrograms(remote.programs as ScholarshipProgram[]);
           if (remote.applications.length > 0)
@@ -334,8 +338,13 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
           const amountPerRecipient =
             meta.amountPerRecipient ?? Number((totalBudget / quota).toFixed(6));
 
-          const donorId = `donor-${donorAddr.slice(2, 8).toLowerCase()}`;
+          const matchedDonor = remoteDonorsList.find(
+            (d) => d.walletAddress.trim().toLowerCase() === donorAddr.toLowerCase()
+          );
+          const donorId =
+            matchedDonor?.id || `donor-${donorAddr.slice(2, 8).toLowerCase()}`;
           if (
+            !matchedDonor &&
             !discoveredDonors.some(
               (d) => d.walletAddress.toLowerCase() === donorAddr.toLowerCase()
             )
@@ -421,6 +430,7 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
             if (!existing) return fp;
             return {
               ...fp,
+              donorId: existing.donorId || fp.donorId,
               escrowDeposited: Math.max(fp.escrowDeposited, existing.escrowDeposited),
               allocatedToCampus: Math.max(fp.allocatedToCampus, existing.allocatedToCampus),
               disbursedToStudents: Math.max(

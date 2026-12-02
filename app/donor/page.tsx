@@ -24,12 +24,24 @@ export default function DonorOverviewPage() {
     applications,
     donors,
     activeDonorId,
+    activeWallet,
     activities,
     formatRupiah,
   } = useMockApp();
 
-  const donor = donors.find((d) => d.id === activeDonorId);
-  const myPrograms = programs.filter((p) => p.donorId === activeDonorId);
+  const donor =
+    donors.find((d) => d.id === activeDonorId) ||
+    donors.find(
+      (d) => d.walletAddress.toLowerCase() === (activeWallet || '').toLowerCase()
+    );
+  const fallbackDonorId = activeWallet
+    ? `donor-${activeWallet.slice(2, 8).toLowerCase()}`
+    : '';
+  const myPrograms = programs.filter(
+    (p) =>
+      p.donorId === activeDonorId ||
+      (fallbackDonorId && p.donorId === fallbackDonorId)
+  );
   const activeCount = myPrograms.filter((p) =>
     ['Dibuka', 'Seleksi', 'Aktif'].includes(p.status)
   ).length;

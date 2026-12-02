@@ -18,6 +18,7 @@ export default function DonorRecipientApprovalsPage() {
     students,
     campuses,
     activeDonorId,
+    activeWallet,
     formatRupiah,
     decideRecipient,
   } = useMockApp();
@@ -28,8 +29,15 @@ export default function DonorRecipientApprovalsPage() {
     approve: boolean;
   } | null>(null);
 
+  const fallbackDonorId = activeWallet
+    ? `donor-${activeWallet.slice(2, 8).toLowerCase()}`
+    : '';
   const myProgramIds = programs
-    .filter((p) => p.donorId === activeDonorId)
+    .filter(
+      (p) =>
+        p.donorId === activeDonorId ||
+        (fallbackDonorId && p.donorId === fallbackDonorId)
+    )
     .map((p) => p.id);
 
   const recommendedApps = applications.filter(

@@ -9,10 +9,17 @@ import TransactionHistory from '@/components/common/TransactionHistory';
 import { Coins, Lock, Send, Wallet, RefreshCw, PlusCircle } from 'lucide-react';
 
 export default function DonorFundsPage() {
-  const { programs, transactions, activeDonorId, formatRupiah, depositToEscrow } =
+  const { programs, transactions, activeDonorId, activeWallet, formatRupiah, depositToEscrow } =
     useMockApp();
 
-  const myPrograms = programs.filter((p) => p.donorId === activeDonorId);
+  const fallbackDonorId = activeWallet
+    ? `donor-${activeWallet.slice(2, 8).toLowerCase()}`
+    : '';
+  const myPrograms = programs.filter(
+    (p) =>
+      p.donorId === activeDonorId ||
+      (fallbackDonorId && p.donorId === fallbackDonorId)
+  );
   const myProgIds = myPrograms.map((p) => p.id);
   const myTxs = transactions.filter((t) => myProgIds.includes(t.programId));
 

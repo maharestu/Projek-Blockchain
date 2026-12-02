@@ -14,7 +14,9 @@ export default function DonorProgramsPage() {
   const {
     programs,
     applications,
+    donors,
     activeDonorId,
+    activeWallet,
     formatRupiah,
     submitProgramForVerification,
     requestCancellation,
@@ -22,7 +24,18 @@ export default function DonorProgramsPage() {
 
   const [cancelTarget, setCancelTarget] = useState<ScholarshipProgram | null>(null);
 
-  const myPrograms = programs.filter((p) => p.donorId === activeDonorId);
+  const fallbackDonorId = activeWallet
+    ? `donor-${activeWallet.slice(2, 8).toLowerCase()}`
+    : '';
+  const myPrograms = programs.filter((p) => {
+    if (p.donorId === activeDonorId) return true;
+    if (fallbackDonorId && p.donorId === fallbackDonorId) return true;
+    const owner = donors.find((d) => d.id === p.donorId);
+    return (
+      Boolean(activeWallet) &&
+      owner?.walletAddress.toLowerCase() === activeWallet?.toLowerCase()
+    );
+  });
 
   return (
     <div className="space-y-6">
