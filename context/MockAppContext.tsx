@@ -115,6 +115,11 @@ interface MockAppContextType {
   recommendRecipient: (applicationId: string, note: string) => void;
   disburseFunds: (applicationId: string, amount: number) => Promise<boolean>;
 
+  // Profile Updates
+  updateCampusProfile: (campusId: string, updates: Partial<Campus>) => void;
+  updateDonorProfile: (donorId: string, updates: Partial<Donor>) => void;
+  updateStudentProfile: (studentId: string, updates: Partial<Student>) => void;
+
   // Student Actions
   submitApplication: (
     programId: string,
@@ -430,6 +435,22 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHydrated]);
+
+  // Pastikan activeCampusId / activeDonorId / activeStudentId selalu cocok dengan activeWallet
+  useEffect(() => {
+    if (!activeWallet) return;
+    const norm = activeWallet.trim().toLowerCase();
+    if (currentRole === 'campus') {
+      const match = campuses.find((c) => c.walletAddress.trim().toLowerCase() === norm);
+      if (match && match.id !== activeCampusId) setActiveCampusId(match.id);
+    } else if (currentRole === 'donor') {
+      const match = donors.find((d) => d.walletAddress.trim().toLowerCase() === norm);
+      if (match && match.id !== activeDonorId) setActiveDonorId(match.id);
+    } else if (currentRole === 'student') {
+      const match = students.find((s) => s.walletAddress.trim().toLowerCase() === norm);
+      if (match && match.id !== activeStudentId) setActiveStudentId(match.id);
+    }
+  }, [activeWallet, currentRole, campuses, donors, students, activeCampusId, activeDonorId, activeStudentId]);
 
   const addActivity = (
     actorRole: UserRole,
@@ -1635,6 +1656,55 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // ==================== PROFILE UPDATES ====================
+  const updateCampusProfile = (campusId: string, updates: Partial<Campus>) => {
+    setCampuses((prev) =>
+      prev.map((c) => {
+        if (c.id !== campusId) return c;
+        const updated = { ...c, ...updates };
+        void upsertSupabaseRecord('campuses', updated);
+        return updated;
+      })
+    );
+    notify({
+      type: 'success',
+      title: 'Profil Kampus Diperbarui',
+      description: 'Perubahan nama dan informasi kampus telah disimpan ke Supabase.',
+    });
+  };
+
+  const updateDonorProfile = (donorId: string, updates: Partial<Donor>) => {
+    setDonors((prev) =>
+      prev.map((d) => {
+        if (d.id !== donorId) return d;
+        const updated = { ...d, ...updates };
+        void upsertSupabaseRecord('donors', updated);
+        return updated;
+      })
+    );
+    notify({
+      type: 'success',
+      title: 'Profil Yayasan / Donatur Diperbarui',
+      description: 'Perubahan nama dan informasi donatur telah disimpan ke Supabase.',
+    });
+  };
+
+  const updateStudentProfile = (studentId: string, updates: Partial<Student>) => {
+    setStudents((prev) =>
+      prev.map((s) => {
+        if (s.id !== studentId) return s;
+        const updated = { ...s, ...updates };
+        void upsertSupabaseRecord('students', updated);
+        return updated;
+      })
+    );
+    notify({
+      type: 'success',
+      title: 'Profil Mahasiswa Diperbarui',
+      description: 'Perubahan nama dan data mahasiswa telah disimpan ke Supabase.',
+    });
+  };
+
   // ==================== STUDENT ACTIONS ====================
   const submitApplication = (
     programId: string,
@@ -1804,6 +1874,9 @@ export function MockAppProvider({ children }: { children: React.ReactNode }) {
         verifyApplication,
         recommendRecipient,
         disburseFunds,
+        updateCampusProfile,
+        updateDonorProfile,
+        updateStudentProfile,
         submitApplication,
         reviseApplication,
       }}
