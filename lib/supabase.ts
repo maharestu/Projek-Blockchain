@@ -1,5 +1,9 @@
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
-const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || '';
+const SUPABASE_KEY =
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY?.trim() ||
+  '';
 
 export type SupabaseCollection =
   | 'campuses'
@@ -12,13 +16,13 @@ export type SupabaseCollection =
   | 'activities';
 
 export function isSupabaseConfigured(): boolean {
-  return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+  return Boolean(SUPABASE_URL && SUPABASE_KEY);
 }
 
 function getHeaders(prefer?: string): HeadersInit {
   const headers: Record<string, string> = {
-    apikey: SUPABASE_ANON_KEY,
-    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+    apikey: SUPABASE_KEY,
+    Authorization: `Bearer ${SUPABASE_KEY}`,
     'Content-Type': 'application/json',
   };
   if (prefer) {
@@ -74,11 +78,11 @@ export async function fetchAllSupabaseCollections(): Promise<
 export async function upsertSupabaseRecord<T extends { id: string }>(
   collection: SupabaseCollection,
   record: T
-): Promise<void> {
-  if (!isSupabaseConfigured()) return;
+): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
 
   try {
-    await fetch(
+    const res = await fetch(
       `${SUPABASE_URL}/rest/v1/educhain_records?on_conflict=collection,id`,
       {
         method: 'POST',
@@ -91,7 +95,15 @@ export async function upsertSupabaseRecord<T extends { id: string }>(
         }),
       }
     );
-  } catch {
-    // Abaikan error jaringan sementara agar UI tidak crash
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.error(`Supabase upsert error (${collection}/${record.id}):`, res.status, errText);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error(`Supabase network error (${collection}/${record.id}):`, err);
+    return false;
   }
 }
